@@ -1,0 +1,262 @@
+{
+	"id": "io.github.geodatalabs.moon",
+	"name": "The Moon",
+	"version": "0.1.0",
+	"apiVersion": 1,
+	"author": { "name": "Geodata Labs", "url": "https://earthbrowser.com" },
+	"permissions": {
+	  "layers": { "max": 3, "kinds": ["points"], "spaces": ["earth", "body"] },
+	  "bodies": { "max": 1 },
+	  "ui": ["controls", "legend", "hoverCard", "inspector", "dataBrowser", "labels", "search", "commands"],
+	  "view": "read",
+	  "camera": "userAction",
+	  "database": "own",
+	  "shaders": ["body", "tile"],
+	  "textures": true,
+	  "storage": { "quotaKb": 16 }
+	},
+	"budgets": {
+	  "requires": { "cpuMsPerCall": 4, "memoryMb": 16, "layerMb": 2, "uniformVectors": 12, "textures": 1, "textureMaxPx": 1024 },
+	  "wants": { "cpuMsPerCall": 12, "memoryMb": 32, "layerMb": 8, "uniformVectors": 16, "textures": 2, "textureMaxPx": 4096 },
+	  "thread": "shared"
+	},
+	"database": {
+	  "own": { "cache": { "quotaMb": 8 } },
+	  "sources": [
+		{
+		  "id": "features",
+		  "url": "https://raw.githubusercontent.com/GeodataLabs/plugin-moon/main/data/datasets/moon_features/manifest.json",
+		  "format": "arrow-checkpoint",
+		  "table": "moon_features",
+		  "key": "geoid",
+		  "indexes": ["importance desc", "code"],
+		  "spatial": { "lat": "lat", "lon": "lon" },
+		  "sync": "always",
+		  "pollMinutes": 0
+		},
+		{
+		  "id": "stations",
+		  "url": "https://raw.githubusercontent.com/GeodataLabs/plugin-moon/main/data/stations.geojson",
+		  "format": "geojson",
+		  "table": "ranging_stations",
+		  "key": "name",
+		  "sync": "whenVisible",
+		  "pollMinutes": 10080
+		}
+	  ]
+	},
+	"resources": [
+	  {
+		"id": "albedo", "file": "res/moon_1k.jpg", "type": "texture", "load": "eager",
+		"attribution": "NASA Scientific Visualization Studio, CGI Moon Kit (LRO)"
+	  },
+	  {
+		"id": "albedoDetail", "file": "res/moon_4k.jpg", "type": "texture", "load": "request",
+		"optional": true, "minTier": "mid", "upgrades": "albedo",
+		"attribution": "NASA Scientific Visualization Studio, CGI Moon Kit (LRO)"
+	  },
+	  {
+		"id": "relief", "file": "res/moon_relief_4k.jpg", "type": "texture", "format": "rg8", "load": "request",
+		"optional": true, "minTier": "mid", "fallback": [128, 128],
+		"attribution": "NASA LRO LOLA team"
+	  }
+	],
+	"shaders": [
+	  {
+		"id": "moonSurface",
+		"file": "shaders/moon_surface.glsl",
+		"target": "body",
+		"body": "moon",
+		"samplers": { "albedo": "albedo", "relief": "relief" },
+		"uniforms": {
+		  "exposure": "float", "phaseTerm": "float", "albedoScale": "float", "earthshine": "float", "reliefScale": "float",
+		  "shadowAxis": "vec3", "shadowDepth": "float", "shadowOffset": "vec3", "shadowRadii": "vec3", "umbraLevel": "vec2"
+		}
+	  },
+	  {
+		"id": "solarEclipse",
+		"file": "shaders/eclipse_light.glsl",
+		"target": "tile",
+		"stage": "light",
+		"uses": ["position"],
+		"uniforms": { "shadowAxis": "vec4", "moonPosition": "vec3" }
+	  }
+	],
+	"bodies": [
+	  {
+		"id": "moon",
+		"name": "Moon",
+		"radiusKm": 1737.4,
+		"frame": "equatorial",
+		"skyScale": 2.5,
+		"shader": "moonSurface",
+		"pickable": true,
+		"target": "moon",
+		"focus": { "arriveRadii": 5.5, "minRadii": 2, "maxRadii": 40, "flightSeconds": 2.8 },
+		"inspector": {
+		  "title": "Moon",
+		  "subtitle": "{phase}",
+		  "hero": { "value": "{illuminated}", "format": "percent", "caption": "of the disc lit" },
+		  "fields": [
+			{ "label": "Distance", "value": "{distance_km}", "format": "distance" },
+			{ "label": "Width in the sky", "value": "{angular_diameter_deg}", "format": "degrees" },
+			{ "label": "Overhead", "value": "{overhead}", "format": "coordinates" },
+			{ "label": "Eclipse", "value": "{eclipse}", "hideEmpty": true }
+		  ],
+		  "actions": ["lookAtEarth"]
+		}
+	  }
+	],
+	"ui": {
+	  "commands": [
+		{
+		  "id": "findMoon", "label": "Find the Moon", "icon": "moon",
+		  "description": "Turn the view so the Moon stands over the Earth's limb",
+		  "keywords": ["where is the moon", "moon"]
+		},
+		{
+		  "id": "goToMoon", "label": "Go to the Moon", "icon": "rocket",
+		  "description": "Fly out and orbit the Moon",
+		  "keywords": ["fly to the moon", "lunar orbit"],
+		  "action": { "focus": "body:moon" }
+		},
+		{
+		  "id": "lookAtEarth", "label": "Look back at the Earth", "icon": "earth",
+		  "description": "Round to the far side with the Earth over the limb",
+		  "when": "focused:moon"
+		}
+	  ],
+	  "layers": [
+		{
+		  "id": "names",
+		  "name": "Moon Names",
+		  "description": "Seas, craters and mountains of the Moon, named as the camera comes in",
+		  "group": "Space",
+		  "icon": "type",
+		  "accent": "indigo",
+		  "keywords": ["moon", "craters", "maria", "lunar names"],
+		  "space": "body:moon",
+		  "default": true,
+		  "data": { "table": "moon_features", "key": "geoid", "drawnBy": "plugin" },
+		  "target": "place",
+		  "labels": { "text": "{name}", "priority": "{importance}" },
+		  "hoverCard": {
+			"title": "{name}",
+			"subtitle": "{kind}",
+			"hero": { "value": "{extent}", "format": "distance", "caption": "across" },
+			"fields": [
+			  { "label": "English name", "value": "{local_name}", "hideEmpty": true },
+			  { "label": "Named for", "value": "{origin}", "hideEmpty": true }
+			]
+		  },
+		  "inspector": {
+			"fields": [
+			  { "label": "Sun above the horizon", "value": "{sun_height_deg}", "format": "degrees" },
+			  { "label": "Next sunrise or sunset", "value": "{next_sun_event}", "format": "relativeTime" }
+			],
+			"links": [{ "label": "Wikipedia", "url": "https://en.wikipedia.org/wiki/{wiki}" }]
+		  },
+		  "search": { "columns": ["name", "local_name", "aliases"], "rank": "importance", "prefix": "moon", "pick": "focus" }
+		},
+		{
+		  "id": "sites",
+		  "name": "Moon Landing Sites",
+		  "description": "Where crewed landings, landers, rovers and impacts reached the surface",
+		  "group": "Space",
+		  "icon": "flag",
+		  "accent": "amber",
+		  "keywords": ["apollo", "landing sites", "lunokhod", "chang'e"],
+		  "parent": "names",
+		  "space": "body:moon",
+		  "default": true,
+		  "data": { "table": "moon_features", "key": "geoid", "where": "code = 'SITE'", "drawnBy": "plugin" },
+		  "target": "site",
+		  "legend": {
+			"chipLabel": "Landing sites",
+			"sections": [
+			  {
+				"type": "symbols",
+				"rows": [
+				  { "swatch": "icon:user", "label": "Crewed landing" },
+				  { "swatch": "icon:box", "label": "Lander" },
+				  { "swatch": "icon:route", "label": "Rover" },
+				  { "swatch": "icon:crosshair", "label": "Impact site" }
+				]
+			  },
+			  { "type": "footnote", "text": "Sites from LROC's list of objects on the Moon" }
+			]
+		  },
+		  "hoverCard": {
+			"title": "{mission}",
+			"subtitle": "{kind}",
+			"badges": ["{agency}"],
+			"fields": [
+			  { "label": "Craft", "value": "{vehicle}", "hideEmpty": true },
+			  { "label": "Reached the surface", "value": "{date}", "format": "date" }
+			]
+		  },
+		  "inspector": {
+			"fields": [
+			  { "label": "Sun above the horizon", "value": "{sun_height_deg}", "format": "degrees" },
+			  { "label": "Next sunrise or sunset", "value": "{next_sun_event}", "format": "relativeTime" }
+			],
+			"links": [{ "label": "Wikipedia", "url": "https://en.wikipedia.org/wiki/{wiki}" }]
+		  },
+		  "search": { "columns": ["mission", "vehicle", "name"], "rank": "importance", "prefix": "moon", "pick": "focus" }
+		},
+		{
+		  "id": "ranging",
+		  "name": "Lunar Laser Ranging",
+		  "description": "Observatories that time laser pulses to the Moon's retroreflectors",
+		  "group": "Space",
+		  "icon": "radio-tower",
+		  "accent": "indigo",
+		  "keywords": ["laser", "retroreflector", "lunar ranging"],
+		  "space": "earth",
+		  "default": false,
+		  "data": { "table": "ranging_stations", "key": "name", "drawnBy": "host" },
+		  "controls": [
+			{
+			  "type": "chips", "id": "status", "label": "Status", "multiple": true,
+			  "options": ["Active", "Historical"], "value": ["Active", "Historical"]
+			}
+		  ],
+		  "legend": {
+			"chipLabel": "Lunar ranging",
+			"sections": [
+			  {
+				"type": "symbols",
+				"rows": [
+				  { "swatch": "circle", "color": "#818cf8", "label": "Ranging the Moon today" },
+				  { "swatch": "circle-hollow", "color": "#818cf8", "label": "Historical station" }
+				]
+			  },
+			  { "type": "footnote", "text": "Targets: Apollo 11, 14 and 15 arrays, Lunokhod 1 and 2" }
+			]
+		  },
+		  "hoverCard": {
+			"title": "{name}",
+			"subtitle": "{operator}",
+			"badges": ["{status}"],
+			"hero": { "value": "{aperture_m}", "format": "m", "caption": "telescope aperture" },
+			"fields": [
+			  { "label": "First Moon return", "value": "{since}", "format": "year" },
+			  { "label": "Elevation", "value": "{elevation_m}", "format": "elevation" },
+			  { "label": "Precision", "value": "{precision_mm}", "format": "mm" }
+			],
+			"footer": { "left": "coordinates" }
+		  },
+		  "dataBrowser": {
+			"columns": [
+			  { "key": "name", "label": "Station" },
+			  { "key": "operator", "label": "Operator" },
+			  { "key": "status", "label": "Status" },
+			  { "key": "since", "label": "Since", "format": "year" }
+			],
+			"sort": "since asc"
+		  },
+		  "search": { "columns": ["name", "operator"] }
+		}
+	  ]
+	}
+  }
